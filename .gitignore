@@ -1,0 +1,102 @@
+# ============================================================
+#  .gitignore —— 第 1 层防护：让秘密根本进不了 git 的索引
+#  规则：先全忽略，再白名单放行敏感配置的「模板文件」
+# ============================================================
+
+# ---------- 凭据 / 环境变量 ----------
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.env.local
+*.local
+!*.local.example
+secrets/
+.secrets/
+credentials/
+credentials.json
+client_secret*.json
+service-account*.json
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+
+# ---------- 密钥 / 证书 ----------
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+*.ppk
+.npmrc
+.pypirc
+.netrc
+_netrc
+.pgpass
+my.cnf
+
+# ---------- 个人信息 / 本地配置 ----------
+personal/
+private/
+notes-private/
+*.private.md
+profile.local.*
+hosts.local
+
+# ---------- 构建产物 / 依赖 ----------
+node_modules/
+dist/
+build/
+out/
+target/
+bin/
+obj/
+*.egg-info/
+__pycache__/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+coverage/
+*.log
+logs/
+*.tmp
+*.bak
+*.orig
+*.rej
+
+# ---------- 扫描器产物 ----------
+.gitleaks-*.json
+gitleaks-report.json
+
+# ---------- 编辑器 / 操作系统 ----------
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.example.json
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------- agent 工具产生的本地状态 ----------
+.dsh/
+.claude/settings.local.json
+.codex/
+.cursor/
+*.session.json
+
+# ---------- 本地过程与验收文件（不随作品发布） ----------
+/scratch/
+
+# Three.js 的构建文件是运行/二次构建所需的源码依赖，不按通用 build/ 规则忽略
+!vendor/three/build/
