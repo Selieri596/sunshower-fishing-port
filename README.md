@@ -8,6 +8,9 @@ L 形码头、四艘渔船、渔协仓库、候船室、山坡上的海风商店
 > 全部贴图由 Canvas 2D 现场绘制，Three.js 与所有场景代码已内联进一个脚本。
 > **直接双击 `index.html` 就能运行**，不需要服务器、联网或安装依赖。
 
+**在线试玩：<https://selieri596.github.io/sunshower-fishing-port/>**  
+**GitHub 仓库：<https://github.com/Selieri596/sunshower-fishing-port>**
+
 ![总览：16 个验收镜头](preview.jpg)
 
 *`preview.jpg`：默认首屏、导览关键镜头、4K 渲染缩略图；原尺寸截图在 `scratch/shots/`。*
@@ -19,6 +22,7 @@ L 形码头、四艘渔船、渔协仓库、候船室、山坡上的海风商店
 | 方式 | 操作 |
 |---|---|
 | **双击（推荐）** | 打开 `index.html`（`file://` 即可，所有资源都在本地） |
+| **在线版** | 打开 <https://selieri596.github.io/sunshower-fishing-port/>（由 GitHub Pages 托管，内容与本仓库 `main` 分支同步） |
 | 可选本地预览 | 在项目根目录执行 `node tools/serve.mjs`，打开 `http://127.0.0.1:8787/index.html`（纯静态，零依赖） |
 
 建议用较新的桌面 Chrome / Edge（需要 WebGL2）。画面随窗口大小自动适配，支持
