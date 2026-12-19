@@ -199,6 +199,8 @@ export class Pipeline {
     this.waterRT = this._makeRT(1024, 576, { samples: 0 });
     this.puddleRT = this._makeRT(512, 288, { samples: 0 });
     this.waterCam = new THREE.PerspectiveCamera(); this.puddleCam = new THREE.PerspectiveCamera();
+    this._frameNo = 0; this._lastWater = -1; this._lastPuddle = -1;
+    this.cadence = { water: 1, puddle: 1 };
 
     this.setSize(width, height);
   }
@@ -210,42 +212,64 @@ export class Pipeline {
     });
   }
 
-  setSize(width, height) {
+  // `width/height` are the OUTPUT canvas pixels.  `quality.scale` is the
+  // adaptive internal-resolution factor; `quality.detail` (0..1) drives the
+  // reflection resolution.  Ink outlines stay at up to 2560 wide even when the
+  // colour pass renders internally at a lower scale, so lines stay crisp.
+  setSize(width, height, quality = {}) {
     width = Math.max(2, Math.floor(width)); height = Math.max(2, Math.floor(height));
-    this.w = width; this.h = height;
-    if (!this.colorRT) {
-      const samples = width >= 2400 ? Math.min(2, this.samplesMax) : Math.min(4, this.samplesMax);
-      this.colorRT = this._makeRT(width, height, { samples, type: this.hdrType });
-    } else {
-      this.colorRT.dispose();
-      const samples = width >= 2400 ? Math.min(2, this.samplesMax) : Math.min(4, this.samplesMax);
-      this.colorRT = this._makeRT(width, height, { samples, type: this.hdrType });
-    }
+    const scale = Math.min(1.0, Math.max(0.2, Number.isFinite(quality.scale) ? quality.scale : 1));
+    const detail = Math.min(1.0, Math.max(0.0, Number.isFinite(quality.detail) ? quality.detail : 1));
+    const iw = Math.max(2, Math.round(width * scale)), ih = Math.max(2, Math.round(height * scale));
+    const inkScale = Math.min(1, 2560 / width);
+    const nw = Math.max(2, Math.round(width * inkScale)), nh = Math.max(2, Math.max(2, Math.round(height * inkScale)));
+    const samples = iw >= 2400 ? Math.min(2, this.samplesMax) : Math.min(4, this.samplesMax);
+    const reflK = 0.58 + 0.42 * detail;
+    const rw = Math.min(1600, Math.max(640, Math.round(width * 0.60 * reflK)));
+    const rh = Math.max(288, Math.min(1200, Math.round(rw * height / width)));
+    const pw = Math.min(1024, Math.max(320, Math.round(width * 0.40 * reflK)));
+    const ph = Math.max(160, Math.min(640, Math.round(pw * height / width)));
+    const bw = Math.max(2, Math.floor(iw / 4)), bh = Math.max(2, Math.floor(ih / 4));
+
+    const key = [width, height, iw, ih, nw, nh, samples, rw, rh, pw, ph].join('x');
+    if (this._sizeKey === key) return false;
+    this._sizeKey = key;
+    this.outW = width; this.outH = height;
+    this.w = iw; this.h = ih;
+    this.renderScale = scale; this.detail = detail; this.inkScale = inkScale;
+
+    if (this.colorRT) this.colorRT.dispose();
+    this.colorRT = this._makeRT(iw, ih, { samples, type: this.hdrType });
     if (this.normalRT) this.normalRT.dispose();
-    const nScale = width >= 2300 ? 0.5 : 1.0;
-    this.nScale = nScale;
-    const nw = Math.max(2, Math.floor(width * nScale)), nh = Math.max(2, Math.floor(height * nScale));
     this.normalRT = this._makeRT(nw, nh, { samples: 0, type: this.hdr ? THREE.HalfFloatType : THREE.UnsignedByteType });
-    this.compositeMat.uniforms.uTexel.value.set(1 / width, 1 / height);
+    this.compositeMat.uniforms.uTexel.value.set(1 / iw, 1 / ih);
     this.compositeMat.uniforms.uNTexel.value.set(1 / nw, 1 / nh);
     this.compositeMat.uniforms.uFar.value = this.camera.far;
     this.compositeMat.uniforms.uEdgeFade.value = 100;
 
     if (this.bloomRT) { this.bloomRT.dispose(); this.bloomTmp.dispose(); }
-    const bw = Math.max(2, Math.floor(width / 4)), bh = Math.max(2, Math.floor(height / 4));
     this.bloomRT = this._makeRT(bw, bh, { samples: 0, type: this.hdrType });
     this.bloomTmp = this._makeRT(bw, bh, { samples: 0, type: this.hdrType });
     this.bloomMatH.uniforms.uTexel.value.set(1 / bw, 1 / bh);
     this.bloomMatV.uniforms.uTexel.value.set(1 / bw, 1 / bh);
 
     if (this.waterRT) this.waterRT.dispose();
-    const rw = Math.min(1400, Math.max(640, Math.floor(width * 0.58)));
-    const rh = Math.max(360, Math.min(1024, Math.floor(rw * height / width)));
     this.waterRT = this._makeRT(rw, rh, { samples: 0 });
     if (this.puddleRT) this.puddleRT.dispose();
-    const pw = Math.min(760, Math.max(320, Math.floor(width * 0.38)));
-    const ph = Math.max(180, Math.min(640, Math.floor(pw * height / width)));
     this.puddleRT = this._makeRT(pw, ph, { samples: 0 });
+    this._lastWater = -1; this._lastPuddle = -1;
+    return true;
+  }
+
+  qualityInfo() {
+    return {
+      outW: this.outW, outH: this.outH,
+      internalW: this.w, internalH: this.h, scale: this.renderScale, detail: this.detail,
+      inkW: this.normalRT.width, inkH: this.normalRT.height, samples: this.colorRT.samples,
+      waterW: this.waterRT.width, waterH: this.waterRT.height,
+      puddleW: this.puddleRT.width, puddleH: this.puddleRT.height,
+      cadence: { water: this.cadence.water, puddle: this.cadence.puddle },
+    };
   }
 
   _virtualCam(vcam, cam, h) {
@@ -289,21 +313,32 @@ export class Pipeline {
     vcam.layers.mask = oldMask;
   }
 
-  render() {
+  render(forceAll = false) {
     const r = this.renderer, scene = this.scene, camera = this.camera;
     camera.updateMatrixWorld();
+    const frame = ++this._frameNo;
 
     // Static shadow map: render it during the first two frames (textures warm-up),
     // then reuse it.  Moving boats/flags barely change the sun shadows and this
     // removes one full scene render from every tour frame.
     if (r.shadowMap.enabled && this._shadowPrimed < 2) { r.shadowMap.needsUpdate = true; this._shadowPrimed++; }
 
-    // 1) planar reflections
+    // 1) planar reflections.  Under load the puddles (and, at the lowest tier,
+    // the water too) refresh every 2nd / 3rd frame; the previous reflection is
+    // reused in between, which is visually indistinguishable at 30-60 fps and
+    // saves the two full-scene mirror renders.  Video export forces every pass.
     const skyClear = new THREE.Color(0.70, 0.86, 0.84);
-    this._renderReflection(this.waterRT, this.waterCam, 0.0, REFL.waterMatrix, skyClear);
+    const doWater = forceAll || this._lastWater < 0 || (frame - this._lastWater) >= (this.cadence.water || 1);
+    if (doWater) {
+      this._renderReflection(this.waterRT, this.waterCam, 0.0, REFL.waterMatrix, skyClear);
+      this._lastWater = frame;
+    }
     REFL.waterTex.value = this.waterRT.texture;
-    // second reflection pass for puddles: shadows already updated; keep the same map
-    this._renderReflection(this.puddleRT, this.puddleCam, 1.405, REFL.puddleMatrix, skyClear);
+    const doPuddle = forceAll || this._lastPuddle < 0 || (frame - this._lastPuddle) >= (this.cadence.puddle || 1);
+    if (doPuddle) {
+      this._renderReflection(this.puddleRT, this.puddleCam, 1.405, REFL.puddleMatrix, skyClear);
+      this._lastPuddle = frame;
+    }
     REFL.puddleTex.value = this.puddleRT.texture;
 
     // 2) main HDR cel-color pass

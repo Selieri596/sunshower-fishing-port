@@ -35,6 +35,13 @@ L 形码头、四艘渔船、半拉卷帘门的渔协仓库、落地玻璃候船
 | 可选服务 | 目录内 `node tools/serve.mjs` 或双击 `preview.cmd` | 目录内 `node tools/serve.mjs` |
 | 详细说明 | [`fishing_port_claude/README.md`](fishing_port_claude/README.md) | [`fishing_port_deepseek/README.md`](fishing_port_deepseek/README.md) |
 
+> **更新（仅 DeepSeek 版，Claude 版未改动）**：DeepSeek 版加入了**静态网格批处理**
+> （3329 个静态网格合并为 108 个批次，总 draw calls 约 11100 → 3650）与**自动自适应画质**
+> （无切换 UI；2560×1440 下描边/合成保持 2560×1440，内部渲染与倒影按帧率自动缩放/节流）。
+> 在双显卡笔记本上请把浏览器设为使用独立显卡——实测 RTX 4060 约 36 fps（内部 1920×1080），
+> Intel UHD 核显则约 12 fps。具体数据与设置方法见
+> [`fishing_port_deepseek/README.md`](fishing_port_deepseek/README.md) 的「2560×1440 与显卡选择」。
+
 ### 预览
 
 | Claude 版 | DeepSeek 版 |
@@ -72,7 +79,7 @@ L 形码头、四艘渔船、半拉卷帘门的渔协仓库、落地玻璃候船
 │   ├── preview.jpg                #   16 格验收预览图
 │   ├── preview_hero.jpg           #   全屏预览（对照首页使用）
 │   ├── js/app.js                  #   打包后的单文件作品
-│   ├── src/                       #   可维护源码（21 个 ES Modules）
+│   ├── src/                       #   可维护源码（22 个 ES Modules，含 optimize.js 静态批处理）
 │   ├── vendor/three/              #   Three.js r160 本地副本 + LICENSE
 │   └── tools/                     #   build.mjs / serve.mjs
 ├── .gitignore / .gitleaks.toml    # 发布防护：凭据隔离与密钥扫描

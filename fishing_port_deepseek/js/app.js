@@ -1,5 +1,5 @@
 (() => {
-  // vendor/three/build/three.module.js
+  // fishing_port_deepseek/vendor/three/build/three.module.js
   var REVISION = "160";
   var MOUSE = { LEFT: 0, MIDDLE: 1, RIGHT: 2, ROTATE: 0, DOLLY: 1, PAN: 2 };
   var TOUCH = { ROTATE: 0, PAN: 1, DOLLY_PAN: 2, DOLLY_ROTATE: 3 };
@@ -22853,7 +22853,7 @@
     }
   }
 
-  // vendor/three/examples/jsm/controls/OrbitControls.js
+  // fishing_port_deepseek/vendor/three/examples/jsm/controls/OrbitControls.js
   var _changeEvent = { type: "change" };
   var _startEvent = { type: "start" };
   var _endEvent = { type: "end" };
@@ -23601,7 +23601,7 @@
     }
   };
 
-  // vendor/three/examples/jsm/geometries/RoundedBoxGeometry.js
+  // fishing_port_deepseek/vendor/three/examples/jsm/geometries/RoundedBoxGeometry.js
   var _tempNormal = new Vector3();
   function getUv(faceDirVector, normal, uvAxis, projectionAxis, radius, sideLength) {
     const totArcLength = 2 * Math.PI * radius / 4;
@@ -23689,7 +23689,7 @@
     }
   };
 
-  // src/core.js
+  // fishing_port_deepseek/src/core.js
   var TAU = Math.PI * 2;
   var clamp2 = (v, a, b) => Math.max(a, Math.min(b, v));
   var lerp2 = (a, b, t) => a + (b - a) * t;
@@ -24116,7 +24116,7 @@
     return mesh;
   }
 
-  // src/layout.js
+  // fishing_port_deepseek/src/layout.js
   var LAYOUT = {
     base: { minX: -12, maxX: 12, minZ: -12, maxZ: 12, topY: 1.4, waterY: 0, bottomY: -1.86, plinthY: -2.02 },
     southEdge: 4.2,
@@ -24142,7 +24142,7 @@
     D: { x: 5.45, z: 2.02, ry: 0, length: 3.45, beam: 1.06, freeboard: 0.58, draft: 0.39, name: "\u7B2C\u4E03 \u6D77\u51EA\u4E38", short: "\u6D77\u51EA\u4E38", cabin: true }
   };
 
-  // src/pipeline.js
+  // fishing_port_deepseek/src/pipeline.js
   var REFL = {
     waterTex: { value: null },
     waterMatrix: { value: new Matrix4() },
@@ -24346,6 +24346,10 @@ void main(){
       this.puddleRT = this._makeRT(512, 288, { samples: 0 });
       this.waterCam = new PerspectiveCamera();
       this.puddleCam = new PerspectiveCamera();
+      this._frameNo = 0;
+      this._lastWater = -1;
+      this._lastPuddle = -1;
+      this.cadence = { water: 1, puddle: 1 };
       this.setSize(width, height);
     }
     _makeRT(w, h, { samples = 0, type = UnsignedByteType } = {}) {
@@ -24359,25 +24363,40 @@ void main(){
         samples
       });
     }
-    setSize(width, height) {
+    // `width/height` are the OUTPUT canvas pixels.  `quality.scale` is the
+    // adaptive internal-resolution factor; `quality.detail` (0..1) drives the
+    // reflection resolution.  Ink outlines stay at up to 2560 wide even when the
+    // colour pass renders internally at a lower scale, so lines stay crisp.
+    setSize(width, height, quality = {}) {
       width = Math.max(2, Math.floor(width));
       height = Math.max(2, Math.floor(height));
-      this.w = width;
-      this.h = height;
-      if (!this.colorRT) {
-        const samples = width >= 2400 ? Math.min(2, this.samplesMax) : Math.min(4, this.samplesMax);
-        this.colorRT = this._makeRT(width, height, { samples, type: this.hdrType });
-      } else {
-        this.colorRT.dispose();
-        const samples = width >= 2400 ? Math.min(2, this.samplesMax) : Math.min(4, this.samplesMax);
-        this.colorRT = this._makeRT(width, height, { samples, type: this.hdrType });
-      }
+      const scale = Math.min(1, Math.max(0.2, Number.isFinite(quality.scale) ? quality.scale : 1));
+      const detail = Math.min(1, Math.max(0, Number.isFinite(quality.detail) ? quality.detail : 1));
+      const iw = Math.max(2, Math.round(width * scale)), ih = Math.max(2, Math.round(height * scale));
+      const inkScale = Math.min(1, 2560 / width);
+      const nw = Math.max(2, Math.round(width * inkScale)), nh = Math.max(2, Math.max(2, Math.round(height * inkScale)));
+      const samples = iw >= 2400 ? Math.min(2, this.samplesMax) : Math.min(4, this.samplesMax);
+      const reflK = 0.58 + 0.42 * detail;
+      const rw = Math.min(1600, Math.max(640, Math.round(width * 0.6 * reflK)));
+      const rh = Math.max(288, Math.min(1200, Math.round(rw * height / width)));
+      const pw = Math.min(1024, Math.max(320, Math.round(width * 0.4 * reflK)));
+      const ph = Math.max(160, Math.min(640, Math.round(pw * height / width)));
+      const bw = Math.max(2, Math.floor(iw / 4)), bh = Math.max(2, Math.floor(ih / 4));
+      const key = [width, height, iw, ih, nw, nh, samples, rw, rh, pw, ph].join("x");
+      if (this._sizeKey === key) return false;
+      this._sizeKey = key;
+      this.outW = width;
+      this.outH = height;
+      this.w = iw;
+      this.h = ih;
+      this.renderScale = scale;
+      this.detail = detail;
+      this.inkScale = inkScale;
+      if (this.colorRT) this.colorRT.dispose();
+      this.colorRT = this._makeRT(iw, ih, { samples, type: this.hdrType });
       if (this.normalRT) this.normalRT.dispose();
-      const nScale = width >= 2300 ? 0.5 : 1;
-      this.nScale = nScale;
-      const nw = Math.max(2, Math.floor(width * nScale)), nh = Math.max(2, Math.floor(height * nScale));
       this.normalRT = this._makeRT(nw, nh, { samples: 0, type: this.hdr ? HalfFloatType : UnsignedByteType });
-      this.compositeMat.uniforms.uTexel.value.set(1 / width, 1 / height);
+      this.compositeMat.uniforms.uTexel.value.set(1 / iw, 1 / ih);
       this.compositeMat.uniforms.uNTexel.value.set(1 / nw, 1 / nh);
       this.compositeMat.uniforms.uFar.value = this.camera.far;
       this.compositeMat.uniforms.uEdgeFade.value = 100;
@@ -24385,19 +24404,35 @@ void main(){
         this.bloomRT.dispose();
         this.bloomTmp.dispose();
       }
-      const bw = Math.max(2, Math.floor(width / 4)), bh = Math.max(2, Math.floor(height / 4));
       this.bloomRT = this._makeRT(bw, bh, { samples: 0, type: this.hdrType });
       this.bloomTmp = this._makeRT(bw, bh, { samples: 0, type: this.hdrType });
       this.bloomMatH.uniforms.uTexel.value.set(1 / bw, 1 / bh);
       this.bloomMatV.uniforms.uTexel.value.set(1 / bw, 1 / bh);
       if (this.waterRT) this.waterRT.dispose();
-      const rw = Math.min(1400, Math.max(640, Math.floor(width * 0.58)));
-      const rh = Math.max(360, Math.min(1024, Math.floor(rw * height / width)));
       this.waterRT = this._makeRT(rw, rh, { samples: 0 });
       if (this.puddleRT) this.puddleRT.dispose();
-      const pw = Math.min(760, Math.max(320, Math.floor(width * 0.38)));
-      const ph = Math.max(180, Math.min(640, Math.floor(pw * height / width)));
       this.puddleRT = this._makeRT(pw, ph, { samples: 0 });
+      this._lastWater = -1;
+      this._lastPuddle = -1;
+      return true;
+    }
+    qualityInfo() {
+      return {
+        outW: this.outW,
+        outH: this.outH,
+        internalW: this.w,
+        internalH: this.h,
+        scale: this.renderScale,
+        detail: this.detail,
+        inkW: this.normalRT.width,
+        inkH: this.normalRT.height,
+        samples: this.colorRT.samples,
+        waterW: this.waterRT.width,
+        waterH: this.waterRT.height,
+        puddleW: this.puddleRT.width,
+        puddleH: this.puddleRT.height,
+        cadence: { water: this.cadence.water, puddle: this.cadence.puddle }
+      };
     }
     _virtualCam(vcam, cam, h) {
       cam.updateMatrixWorld();
@@ -24443,17 +24478,26 @@ void main(){
       r.setClearColor(oldColor, oldClear);
       vcam.layers.mask = oldMask;
     }
-    render() {
+    render(forceAll = false) {
       const r = this.renderer, scene2 = this.scene, camera2 = this.camera;
       camera2.updateMatrixWorld();
+      const frame = ++this._frameNo;
       if (r.shadowMap.enabled && this._shadowPrimed < 2) {
         r.shadowMap.needsUpdate = true;
         this._shadowPrimed++;
       }
       const skyClear = new Color(0.7, 0.86, 0.84);
-      this._renderReflection(this.waterRT, this.waterCam, 0, REFL.waterMatrix, skyClear);
+      const doWater = forceAll || this._lastWater < 0 || frame - this._lastWater >= (this.cadence.water || 1);
+      if (doWater) {
+        this._renderReflection(this.waterRT, this.waterCam, 0, REFL.waterMatrix, skyClear);
+        this._lastWater = frame;
+      }
       REFL.waterTex.value = this.waterRT.texture;
-      this._renderReflection(this.puddleRT, this.puddleCam, 1.405, REFL.puddleMatrix, skyClear);
+      const doPuddle = forceAll || this._lastPuddle < 0 || frame - this._lastPuddle >= (this.cadence.puddle || 1);
+      if (doPuddle) {
+        this._renderReflection(this.puddleRT, this.puddleCam, 1.405, REFL.puddleMatrix, skyClear);
+        this._lastPuddle = frame;
+      }
       REFL.puddleTex.value = this.puddleRT.texture;
       const oldTarget = r.getRenderTarget();
       r.setRenderTarget(this.colorRT);
@@ -24495,7 +24539,7 @@ void main(){
     }
   };
 
-  // src/textures_env.js
+  // fishing_port_deepseek/src/textures_env.js
   function fillGrad(ctx2, x0, y0, x1, y1, stops, fill2 = true) {
     const g = ctx2.createLinearGradient(x0, y0, x1, y1);
     stops.forEach(([p, c]) => g.addColorStop(p, c));
@@ -25008,7 +25052,7 @@ void main(){
     }, { wrap: true, name: "fishing-net" });
   }
 
-  // src/textures_signs.js
+  // fishing_port_deepseek/src/textures_signs.js
   function fillGrad2(ctx2, x0, y0, x1, y1, stops, fill2 = true) {
     const g = ctx2.createLinearGradient(x0, y0, x1, y1);
     stops.forEach(([p, c]) => g.addColorStop(p, c));
@@ -25640,7 +25684,7 @@ void main(){
     }, { aniso: 8, name: "brass-plaque" });
   }
 
-  // src/textures_boats.js
+  // fishing_port_deepseek/src/textures_boats.js
   function fillGrad3(ctx2, x0, y0, x1, y1, stops, fill2 = true) {
     const g = ctx2.createLinearGradient(x0, y0, x1, y1);
     stops.forEach(([p, c]) => g.addColorStop(p, c));
@@ -26554,7 +26598,7 @@ void main(){
     }, { aniso: 8, name: "sticker" });
   }
 
-  // src/textures_fx.js
+  // fishing_port_deepseek/src/textures_fx.js
   function ellipse4(ctx2, x, y, rx, ry, color, alpha = 1) {
     ctx2.save();
     ctx2.globalAlpha = alpha;
@@ -26669,7 +26713,7 @@ void main(){
     }, { name: "cloud-shadow" });
   }
 
-  // vendor/three/examples/jsm/utils/BufferGeometryUtils.js
+  // fishing_port_deepseek/vendor/three/examples/jsm/utils/BufferGeometryUtils.js
   function mergeGeometries(geometries, useGroups = false) {
     const isIndexed = geometries[0].index !== null;
     const attributesUsed = new Set(Object.keys(geometries[0].attributes));
@@ -26812,7 +26856,7 @@ void main(){
     return result;
   }
 
-  // src/world.js
+  // fishing_port_deepseek/src/world.js
   var B = LAYOUT.base;
   var Y = B.topY;
   var WY = B.waterY;
@@ -27584,7 +27628,7 @@ void main(){
     return m;
   }
 
-  // src/hill.js
+  // fishing_port_deepseek/src/hill.js
   var HX = LAYOUT.hill.x0;
   var HZ = LAYOUT.hill.z1;
   function terrainH(x, z) {
@@ -28117,7 +28161,7 @@ void main(){
     }
   }
 
-  // src/sim.js
+  // fishing_port_deepseek/src/sim.js
   var WIND = {
     dir: new Vector2(-0.36, 0.933).normalize(),
     frontSpeed: 2.05,
@@ -28378,7 +28422,7 @@ void main(){
     }
   };
 
-  // src/props_quay.js
+  // fishing_port_deepseek/src/props_quay.js
   var Y2 = LAYOUT.base.topY;
   var UP = new Vector3(0, 1, 0);
   var BOLLARDS = [
@@ -29042,7 +29086,7 @@ void main(){
     for (let k = 0; k < 3; k++) sphere(bin, 0.035, basic([15069932, 15781742, 15594208][k], { transparent: true, opacity: 0.8 }), -0.1 + k * 0.08, 0.49, 0.02 + k % 2 * 0.06, { ws: 6, hs: 4, cast: false });
   }
 
-  // src/buildings.js
+  // fishing_port_deepseek/src/buildings.js
   var Y3 = LAYOUT.base.topY;
   function makeShutterTex() {
     return canvasTex(768, 384, (ctx2, w, h) => {
@@ -29994,7 +30038,7 @@ void main(){
     }
   }
 
-  // src/hull.js
+  // fishing_port_deepseek/src/hull.js
   var STATIONS = [-1, -0.86, -0.68, -0.46, -0.2, 0.08, 0.36, 0.6, 0.8, 0.92, 1];
   function halfBeam(s, beam) {
     const hw = beam * 0.5;
@@ -30127,7 +30171,7 @@ void main(){
     return [mkSide(-1), mkSide(1)];
   }
 
-  // src/props_decor.js
+  // fishing_port_deepseek/src/props_decor.js
   var Y4 = LAYOUT.base.topY;
   function stickerPlane(parent, kind, x, y, z, rz = 0, w = 0.34, h = 0.17) {
     const mat = new MeshBasicMaterial({ map: texSticker(kind), transparent: true, depthWrite: false, toneMapped: false, side: DoubleSide });
@@ -30506,7 +30550,7 @@ void main(){
     return m;
   }
 
-  // src/boats.js
+  // fishing_port_deepseek/src/boats.js
   var Y5 = LAYOUT.base.topY;
   function cleat(parent, x, y, z, s = 1, mat) {
     const m = mat || toon(3491917, { grad: "standard" });
@@ -31195,7 +31239,7 @@ void main(){
     });
   }
 
-  // src/life.js
+  // fishing_port_deepseek/src/life.js
   var Y6 = LAYOUT.base.topY;
   var V = (x, y, z) => new Vector3(x, y, z);
   function buildFarHarbor(scene2, ctx2) {
@@ -32071,7 +32115,7 @@ void main(){
     buildBoatDynamics(scene2, ctx2);
   }
 
-  // src/water.js
+  // fishing_port_deepseek/src/water.js
   var Y7 = LAYOUT.base.topY;
   function buildSky(scene2, ctx2) {
     const sunVec = new Vector3(...SUN_DIR).normalize();
@@ -32647,7 +32691,279 @@ void main(){
     });
   }
 
-  // src/tour.js
+  // fishing_port_deepseek/src/optimize.js
+  function shown(o) {
+    for (let p = o; p; p = p.parent) if (!p.visible) return false;
+    return true;
+  }
+  function sameMatrix(a, b, eps = 1e-5) {
+    for (let i = 0; i < 16; i++) if (Math.abs(a[i] - b[i]) > eps) return false;
+    return true;
+  }
+  var SAMPLE_TIMES = [
+    0,
+    1.8,
+    4.2,
+    6.9,
+    8.8,
+    11.6,
+    14.3,
+    17.5,
+    21,
+    24.8,
+    28.2,
+    31.5,
+    34.6,
+    37.8,
+    40.2,
+    43.6,
+    46.4,
+    49,
+    52.1,
+    55.4,
+    58,
+    60.5,
+    62.4
+  ];
+  function isMergeableMesh(o) {
+    if (!o.isMesh || !o.geometry || o.isInstancedMesh || o.isSkinnedMesh) return false;
+    if (!(o.layers.mask === 1 || o.layers.mask === 64)) return false;
+    const m = o.material;
+    if (!m || Array.isArray(m)) return false;
+    if (m.isShaderMaterial || m.transparent || m.alphaTest > 0 || m.blending !== NormalBlending) return false;
+    if (m.depthWrite === false || m.vertexColors) return false;
+    if (o.children.length > 0) return false;
+    const g = o.geometry;
+    if (!g.attributes.position || !g.attributes.normal || !g.attributes.uv) return false;
+    if (g.attributes.position.isInterleavedBufferAttribute || g.attributes.normal.isInterleavedBufferAttribute || g.attributes.uv.isInterleavedBufferAttribute) return false;
+    if (g.morphAttributes && Object.keys(g.morphAttributes).length) return false;
+    if (g.drawRange && (g.drawRange.start !== 0 || g.drawRange.count !== Infinity && g.drawRange.count !== void 0)) return false;
+    return true;
+  }
+  function toonBakeKey(m) {
+    if (!m.isMeshToonMaterial) return null;
+    if (m.wireframe || m.alphaMap || m.normalMap || m.aoMap || m.lightMap || m.displacementMap || m.bumpMap || m.envMap) return null;
+    return [
+      m.gradientMap ? m.gradientMap.uuid : "-",
+      m.map ? m.map.uuid : "-",
+      m.side,
+      m.emissive ? m.emissive.getHexString() : "-",
+      Number(m.emissiveIntensity || 0).toFixed(2),
+      m.fog ? 1 : 0,
+      m.toneMapped ? 1 : 0,
+      m.flatShading ? 1 : 0,
+      m.depthFunc,
+      m.polygonOffset ? 1 : 0,
+      m.polygonOffsetFactor || 0,
+      m.polygonOffsetUnits || 0
+    ].join("|");
+  }
+  function mergeStaticOpaque(scene2, ctx2, sim2, camera2) {
+    const t0 = performance.now();
+    const protectedMeshes = /* @__PURE__ */ new Set();
+    for (const f of ctx2.flags || []) if (f && f.mesh) protectedMeshes.add(f.mesh);
+    if (ctx2.netRack) {
+      if (ctx2.netRack.net) protectedMeshes.add(ctx2.netRack.net);
+      if (ctx2.netRack.floatLine) ctx2.netRack.floatLine.traverse((o) => protectedMeshes.add(o));
+    }
+    if (ctx2.cat && ctx2.cat.group) ctx2.cat.group.traverse((o) => protectedMeshes.add(o));
+    if (ctx2.gulls) {
+      for (const arr of Object.values(ctx2.gulls)) {
+        if (Array.isArray(arr)) for (const g of arr) {
+          const root = g.root || g.group || g;
+          if (root && root.traverse) root.traverse((o) => protectedMeshes.add(o));
+        }
+      }
+    }
+    const boatRoots = scene2.children.filter((c) => c.isGroup && /^boat-/.test(c.name || ""));
+    const boatOf = /* @__PURE__ */ new Map();
+    for (const root of boatRoots) root.traverse((o) => boatOf.set(o, root));
+    const worldCands = [], localCands = [];
+    scene2.traverse((o) => {
+      if (!isMergeableMesh(o) || protectedMeshes.has(o)) return;
+      if (boatOf.has(o)) localCands.push(o);
+      else if (!(ctx2.cat && ctx2.cat.group && isDescendant(o, ctx2.cat.group))) worldCands.push(o);
+    });
+    scene2.updateMatrixWorld(true);
+    const states = /* @__PURE__ */ new Map();
+    const inv = new Matrix4(), rel = new Matrix4();
+    const recordWorld = (o) => states.set(o, { root: null, m: o.matrixWorld.elements.slice(), v: shown(o), moved: false, toggled: false });
+    const recordLocal = (o) => {
+      const root = boatOf.get(o);
+      inv.copy(root.matrixWorld).invert();
+      rel.multiplyMatrices(inv, o.matrixWorld);
+      states.set(o, { root, m: rel.elements.slice(), v: shown(o), moved: false, toggled: false });
+    };
+    for (const o of worldCands) recordWorld(o);
+    for (const o of localCands) recordLocal(o);
+    const matStates = /* @__PURE__ */ new Map();
+    const matSnap = (m) => [m.color ? m.color.getHexString() : "-", m.emissive ? m.emissive.getHexString() : "-", Number(m.opacity).toFixed(3), m.visible ? 1 : 0].join("|");
+    for (const o of worldCands.concat(localCands)) {
+      if (!matStates.has(o.material)) matStates.set(o.material, { s: null, dyn: false });
+    }
+    const dynamicMats = /* @__PURE__ */ new Set();
+    for (const t of SAMPLE_TIMES) {
+      sim2.update(t, camera2);
+      scene2.updateMatrixWorld(true);
+      for (const o of worldCands) {
+        const s = states.get(o), v2 = shown(o);
+        if (v2 !== s.v) s.toggled = true;
+        if (!s.moved && !sameMatrix(s.m, o.matrixWorld.elements)) s.moved = true;
+      }
+      for (const root of boatRoots) inv.copy(root.matrixWorld).invert();
+      for (const o of localCands) {
+        const s = states.get(o), v2 = shown(o);
+        if (v2 !== s.v) s.toggled = true;
+        if (!s.moved) {
+          const root = s.root;
+          inv.copy(root.matrixWorld).invert();
+          rel.multiplyMatrices(inv, o.matrixWorld);
+          if (!sameMatrix(s.m, rel.elements)) s.moved = true;
+        }
+      }
+      for (const [m, st] of matStates) {
+        if (st.dyn) continue;
+        const snap = matSnap(m);
+        if (st.s === null) st.s = snap;
+        else if (st.s !== snap) {
+          st.dyn = true;
+          dynamicMats.add(m);
+        }
+      }
+    }
+    sim2.reset();
+    sim2.update(0, camera2);
+    scene2.updateMatrixWorld(true);
+    const groups = /* @__PURE__ */ new Map();
+    const addToGroup = (o, root) => {
+      const s = states.get(o);
+      if (s.moved || s.toggled) return;
+      if (!shown(o)) return;
+      if (dynamicMats.has(o.material)) return;
+      let mw;
+      if (root) {
+        inv.copy(root.matrixWorld).invert();
+        mw = new Matrix4().multiplyMatrices(inv, o.matrixWorld);
+      } else mw = o.matrixWorld;
+      if (mw.determinant() < 0) return;
+      const m = o.material;
+      const toonKey = toonBakeKey(m);
+      const key = [root ? root.uuid : "world", toonKey ? "toon:" + toonKey : "mat:" + m.uuid, o.layers.mask, o.castShadow ? 1 : 0, o.receiveShadow ? 1 : 0, o.renderOrder || 0].join("|");
+      let g = groups.get(key);
+      if (!g) {
+        let mat = m;
+        if (toonKey) {
+          mat = m.clone();
+          mat.color.setRGB(1, 1, 1);
+          mat.vertexColors = true;
+          mat.needsUpdate = true;
+        }
+        g = { root, material: mat, bake: !!toonKey, layer: o.layers.mask, cast: !!o.castShadow, recv: !!o.receiveShadow, order: o.renderOrder || 0, meshes: [] };
+        groups.set(key, g);
+      }
+      g.meshes.push({ o, mw });
+    };
+    for (const o of worldCands) addToGroup(o, null);
+    for (const o of localCands) addToGroup(o, boatOf.get(o));
+    let mergedGroups = 0, mergedMeshes = 0, bakedVerts = 0;
+    const v = new Vector3(), nv = new Vector3(), nm = new Matrix3();
+    for (const g of groups.values()) {
+      if (g.meshes.length < 2) continue;
+      let totalVerts = 0;
+      for (const { o } of g.meshes) {
+        const geo2 = o.geometry;
+        totalVerts += geo2.index ? geo2.index.count : geo2.attributes.position.count;
+      }
+      const pos = new Float32Array(totalVerts * 3);
+      const nor = new Float32Array(totalVerts * 3);
+      const uv = new Float32Array(totalVerts * 2);
+      const col = g.bake ? new Float32Array(totalVerts * 3) : null;
+      let vo = 0;
+      for (const { o, mw } of g.meshes) {
+        const geo2 = o.geometry;
+        const p = geo2.attributes.position, n = geo2.attributes.normal, t = geo2.attributes.uv;
+        const pArr = p.array, nArr = n.array, tArr = t.array;
+        const pStride = p.itemSize, nStride = n.itemSize, tStride = t.itemSize;
+        const idx = geo2.index ? geo2.index.array : null;
+        const count = idx ? idx.length : p.count;
+        nm.getNormalMatrix(mw);
+        const mc = o.material.color;
+        for (let k = 0; k < count; k++) {
+          const i = idx ? idx[k] : k;
+          v.fromArray(pArr, i * pStride).applyMatrix4(mw);
+          pos[vo * 3] = v.x;
+          pos[vo * 3 + 1] = v.y;
+          pos[vo * 3 + 2] = v.z;
+          nv.fromArray(nArr, i * nStride).applyMatrix3(nm);
+          if (nv.lengthSq() > 1e-12) nv.normalize();
+          else nv.set(0, 1, 0);
+          nor[vo * 3] = nv.x;
+          nor[vo * 3 + 1] = nv.y;
+          nor[vo * 3 + 2] = nv.z;
+          uv[vo * 2] = tArr[i * tStride];
+          uv[vo * 2 + 1] = tArr[i * tStride + 1];
+          if (col) {
+            col[vo * 3] = mc.r;
+            col[vo * 3 + 1] = mc.g;
+            col[vo * 3 + 2] = mc.b;
+          }
+          vo++;
+        }
+      }
+      const geo = new BufferGeometry();
+      geo.setAttribute("position", new BufferAttribute(pos, 3));
+      geo.setAttribute("normal", new BufferAttribute(nor, 3));
+      geo.setAttribute("uv", new BufferAttribute(uv, 2));
+      if (col) geo.setAttribute("color", new BufferAttribute(col, 3));
+      geo.computeBoundingSphere();
+      geo.computeBoundingBox();
+      const mesh = new Mesh(geo, g.material);
+      mesh.name = "baked-static-" + mergedGroups;
+      mesh.castShadow = g.cast;
+      mesh.receiveShadow = g.recv;
+      mesh.renderOrder = g.order;
+      mesh.layers.mask = g.layer;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      mesh.frustumCulled = true;
+      (g.root || scene2).add(mesh);
+      for (const { o } of g.meshes) {
+        if (o.parent) o.parent.remove(o);
+      }
+      mergedGroups++;
+      mergedMeshes += g.meshes.length;
+      bakedVerts += totalVerts;
+    }
+    let remaining = 0, remainingTiny = 0;
+    scene2.traverse((o) => {
+      if (o.isMesh) {
+        remaining++;
+        if (o.layers.mask === 64) remainingTiny++;
+      }
+    });
+    const allCands = worldCands.concat(localCands);
+    const dynamicSkipped = allCands.filter((o) => {
+      const s = states.get(o);
+      return s && (s.moved || s.toggled);
+    }).length;
+    return {
+      candidates: allCands.length,
+      mergedGroups,
+      mergedMeshes,
+      bakedVerts,
+      remainingMeshes: remaining,
+      remainingTiny,
+      dynamicSkipped,
+      boatRoots: boatRoots.map((r) => r.name),
+      ms: +(performance.now() - t0).toFixed(1)
+    };
+  }
+  function isDescendant(o, root) {
+    for (let p = o; p; p = p.parent) if (p === root) return true;
+    return false;
+  }
+
+  // fishing_port_deepseek/src/tour.js
   var TOUR_DURATION = 63;
   var TOUR_SHOTS = [
     { t0: 0, t1: 6.6, from: { pos: [35.5, 24.5, 31.5], target: [0.4, 1.5, 0], fov: 32 }, to: { pos: [22, 12.8, 18], target: [-0.3, 0.9, -0.4], fov: 36 }, label: "\u8FDC\u5904\u9AD8\u5904\uFF0C\u7F13\u7F13\u63A8\u5411 L \u5F62\u7801\u5934\u4E0E\u592A\u9633\u96E8" },
@@ -32704,7 +33020,7 @@ void main(){
     return TOUR_SHOTS.length - 1;
   }
 
-  // src/main.js
+  // fishing_port_deepseek/src/main.js
   var container = document.getElementById("app");
   var renderer = new WebGLRenderer({ antialias: false, powerPreference: "high-performance", alpha: false, stencil: false });
   renderer.shadowMap.enabled = true;
@@ -32811,9 +33127,190 @@ void main(){
       if (bs.radius * Math.max(ws.x, ws.y, ws.z) < 0.165) o.layers.set(LAYER.TINY);
     });
   }
+  var sim = new Sim(ctx);
+  ctx.mergeStats = mergeStaticOpaque(scene, ctx, sim, camera);
   var W = 1;
   var H = 1;
+  var OUT_W = 2;
+  var OUT_H = 2;
   var pipeline = new Pipeline(renderer, scene, camera, { width: 2, height: 2 });
+  var exporting = false;
+  var ADAPT = {
+    targetMs: 26.3,
+    // 38 fps midpoint of the comfortable band
+    downMs: 33.5,
+    // slower than ~30 fps -> reduce quality
+    upMs: 20,
+    // faster than 50 fps -> only then try raising quality
+    normal: { water: 1, puddle: 2 },
+    medium: { water: 1, puddle: 3 },
+    low: { water: 2, puddle: 3 }
+  };
+  var adaptive = {
+    mode: "interactive",
+    outW: 2,
+    outH: 2,
+    minScale: 0.5,
+    startScale: 0.625,
+    exportScale: 0.625,
+    scale: 0.625,
+    cadenceMode: "normal",
+    ema: ADAPT.targetMs,
+    warmup: 12,
+    last: 0,
+    stableSince: 0,
+    lastAdjust: -1e9,
+    probePending: false,
+    probePrev: 0,
+    probeFrames: 0,
+    probeFailUntil: 0,
+    quality() {
+      const s = this.mode === "export" ? this.exportScale : this.scale;
+      const detail = Math.max(0, Math.min(1, (s - this.minScale) / Math.max(1e-3, 1 - this.minScale)));
+      return { scale: s, detail };
+    },
+    apply(force = false) {
+      const q = this.quality();
+      const changed = pipeline.setSize(this.outW, this.outH, q);
+      pipeline.cadence = this.mode === "export" ? { water: 1, puddle: 1 } : ADAPT[this.cadenceMode];
+      return changed;
+    },
+    setCadence(name) {
+      if (this.cadenceMode === name) return;
+      this.cadenceMode = name;
+      if (this.mode !== "export") pipeline.cadence = ADAPT[name];
+    },
+    onResize(outW, outH) {
+      this.outW = outW;
+      this.outH = outH;
+      const maxDim = Math.max(outW, outH);
+      this.minScale = Math.min(0.55, Math.max(0.34, 1024 / maxDim));
+      this.startScale = Math.min(1, Math.max(this.minScale, 1920 / maxDim));
+      this.exportScale = Math.min(1, Math.max(this.minScale, 1600 / maxDim));
+      this.scale = this.mode === "export" ? this.exportScale : this.startScale;
+      this.cadenceMode = "normal";
+      this.ema = ADAPT.targetMs;
+      this.warmup = 12;
+      this.last = 0;
+      this.stableSince = 0;
+      this.lastAdjust = -1e9;
+      this.probePending = false;
+      this.probeFailUntil = 0;
+      this.probeFrames = 0;
+      this.apply(true);
+    },
+    enterExport() {
+      this.mode = "export";
+      this.probePending = false;
+      this.apply(true);
+    },
+    enterInteractive() {
+      this.mode = "interactive";
+      this.scale = this.startScale;
+      this.cadenceMode = "normal";
+      this.ema = ADAPT.targetMs;
+      this.warmup = 12;
+      this.last = 0;
+      this.stableSince = 0;
+      this.lastAdjust = -1e9;
+      this.probePending = false;
+      this.probeFailUntil = 0;
+      this.probeFrames = 0;
+      this.apply(true);
+    },
+    // Called once per interactive rAF frame with the rAF timestamp.
+    observe(now) {
+      if (this.mode !== "interactive") {
+        this.last = now;
+        return;
+      }
+      if (!this.last) {
+        this.last = now;
+        return;
+      }
+      if (this.warmup > 0) {
+        this.warmup--;
+        this.last = now;
+        return;
+      }
+      const dt = now - this.last;
+      this.last = now;
+      if (dt <= 0.5 || dt > 250) return;
+      this.ema = this.ema * 0.86 + dt * 0.14;
+      const ema = this.ema;
+      if (this.probePending) {
+        this.probeFrames++;
+        if (ema > ADAPT.downMs) {
+          this.scale = this.probePrev;
+          this.probePending = false;
+          this.probeFailUntil = now + 9e3;
+          this.lastAdjust = now;
+          this.warmup = 5;
+          this.ema = ADAPT.targetMs;
+          this.setCadence("normal");
+          this.apply(true);
+        } else if (this.probeFrames >= 6) {
+          this.probePending = false;
+          this.stableSince = now;
+          this.lastAdjust = now;
+        }
+        return;
+      }
+      if (ema > ADAPT.downMs) {
+        this.stableSince = 0;
+        if (now - this.lastAdjust < 300) return;
+        const factor = Math.min(0.93, Math.max(0.75, Math.sqrt(ADAPT.targetMs / ema)));
+        const next = Math.max(this.minScale, this.scale * factor);
+        const atFloor = next <= this.minScale + 4e-3;
+        this.setCadence(atFloor || ema > 42 ? "low" : "medium");
+        if (next < this.scale - 4e-3) {
+          this.scale = next;
+          this.lastAdjust = now;
+          this.warmup = 5;
+          this.ema = ADAPT.targetMs;
+          this.apply(true);
+        } else {
+          this.scale = this.minScale;
+          this.apply(false);
+        }
+      } else if (ema < ADAPT.upMs && now > this.probeFailUntil) {
+        if (this.cadenceMode !== "normal") {
+          this.setCadence("normal");
+          this.stableSince = now;
+          return;
+        }
+        if (!this.stableSince) this.stableSince = now;
+        if (now - this.stableSince > 1400 && now - this.lastAdjust > 600) {
+          const prev = this.scale;
+          const next = Math.min(1, Math.max(prev + 0.04, prev * 1.06));
+          if (next > prev + 4e-3) {
+            this.probePrev = prev;
+            this.scale = next;
+            this.probePending = true;
+            this.probeFrames = 0;
+            this.lastAdjust = now;
+            this.warmup = 5;
+            this.ema = ADAPT.targetMs;
+            this.apply(true);
+          }
+        }
+      } else {
+        this.stableSince = now;
+      }
+    },
+    info() {
+      return {
+        mode: this.mode,
+        scale: this.mode === "export" ? this.exportScale : this.scale,
+        minScale: this.minScale,
+        startScale: this.startScale,
+        emaMs: +this.ema.toFixed(1),
+        fps: +(1e3 / this.ema).toFixed(1),
+        cadence: this.cadenceMode,
+        probePending: this.probePending
+      };
+    }
+  };
   function resize() {
     W = container.clientWidth || window.innerWidth || 1600;
     H = container.clientHeight || window.innerHeight || 900;
@@ -32823,17 +33320,20 @@ void main(){
     camera.aspect = W / H;
     camera.updateProjectionMatrix();
     const sz = renderer.getDrawingBufferSize(new Vector2());
-    pipeline.setSize(Math.max(2, sz.x), Math.max(2, sz.y));
+    const nw = Math.max(2, Math.floor(sz.x)), nh = Math.max(2, Math.floor(sz.y));
+    if (nw !== OUT_W || nh !== OUT_H) {
+      OUT_W = nw;
+      OUT_H = nh;
+      adaptive.onResize(nw, nh);
+    } else adaptive.apply(false);
   }
   window.addEventListener("resize", resize);
   resize();
-  var sim = new Sim(ctx);
   var simTime = 0;
   var paused = false;
   var lastNow = performance.now();
-  var exporting = false;
   sim.update(0, camera);
-  pipeline.render();
+  pipeline.render(true);
   window.__ready = true;
   function tick(now) {
     requestAnimationFrame(tick);
@@ -32848,6 +33348,7 @@ void main(){
     camera.updateMatrixWorld();
     sim.update(simTime, camera);
     pipeline.render();
+    adaptive.observe(now);
   }
   var exportState = { active: false, fps: 60, frames: 0 };
   var savedState = null;
@@ -32876,12 +33377,13 @@ void main(){
       exportState.fps = useFps;
       exportState.frames = frames;
       controls.enabled = false;
+      adaptive.enterExport();
       sim.reset();
       simTime = 0;
       resize();
       applyTourCamera(0, camera);
       sim.update(0, camera);
-      pipeline.render();
+      pipeline.render(true);
       await waitFrame();
       return { frames };
     },
@@ -32896,7 +33398,7 @@ void main(){
       applyTourCamera(t, camera);
       simTime = t;
       sim.update(t, camera);
-      pipeline.render();
+      pipeline.render(true);
       await waitFrame();
       return { i: idx, t };
     },
@@ -32915,7 +33417,9 @@ void main(){
         controls.update();
         camera.updateMatrixWorld(true);
         sim.update(simTime, camera);
-        pipeline.render();
+        adaptive.enterInteractive();
+        resize();
+        pipeline.render(true);
         savedState = null;
       }
       lastNow = performance.now();
@@ -32932,11 +33436,12 @@ void main(){
     renderer,
     scene,
     canvas: renderer.domElement,
+    adaptive,
     setTime(t) {
       simTime = t;
       paused = true;
       sim.update(t, camera);
-      pipeline.render();
+      pipeline.render(true);
     },
     resume() {
       paused = false;
@@ -32945,7 +33450,7 @@ void main(){
       simTime = t;
       paused = true;
       sim.update(t, camera);
-      pipeline.render();
+      pipeline.render(true);
     },
     setView(pos, target, fov2 = 35) {
       camera.position.set(...pos);
@@ -32955,7 +33460,7 @@ void main(){
       controls.update();
       camera.updateMatrixWorld(true);
       sim.update(simTime, camera);
-      pipeline.render();
+      pipeline.render(true);
     },
     exportState,
     tourShots: TOUR_SHOTS,
@@ -32973,7 +33478,9 @@ void main(){
         textures: renderer.info.memory.textures,
         tourDuration: TOUR_DURATION,
         fps: exportState.fps,
-        frames: exportState.frames
+        frames: exportState.frames,
+        quality: { ...pipeline.qualityInfo(), ...adaptive.info() },
+        merge: ctx.mergeStats ? { ...ctx.mergeStats } : null
       };
     }
   };
