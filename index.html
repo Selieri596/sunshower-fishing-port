@@ -3,19 +3,368 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>太阳雨中的小渔港堤岸</title>
-<meta name="description" content="太阳雨中的小渔港堤岸 —— 一座可拖拽旋转的三渲二微缩渔港。">
+<title>太阳雨中的小渔港堤岸 · 双版本对照</title>
+<meta name="description" content="太阳雨中的小渔港堤岸——同一道题目的两个独立 Three.js 实现：Claude 版与 DeepSeek 版。选一个版本，走进雨里的小渔港。">
+<meta name="theme-color" content="#e9f1ec">
 <style>
-  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #d9f1ef; }
-  body { -webkit-user-select: none; user-select: none; }
-  #app { position: fixed; inset: 0; cursor: grab; }
-  #app:active { cursor: grabbing; }
-  #app canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+  :root {
+    --ink: #1d3c41;
+    --ink-soft: #4f6f72;
+    --paper: #f4f0e6;
+    --sea: #dcefeb;
+    --teal: #145b63;
+    --claude: #b56545;
+    --deepseek: #2a7b83;
+    --line: rgba(29, 60, 65, 0.14);
+    --card: rgba(255, 255, 255, 0.76);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    color: var(--ink);
+    font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", system-ui, sans-serif;
+    background:
+      radial-gradient(1200px 620px at 12% -8%, #fffaf0 0%, rgba(255, 250, 240, 0) 62%),
+      radial-gradient(1000px 620px at 96% 2%, #d4eeed 0%, rgba(212, 238, 237, 0) 64%),
+      linear-gradient(168deg, #eef4ef 0%, #e3f0ed 46%, #d8eae8 100%);
+    -webkit-font-smoothing: antialiased;
+  }
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: -1;
+    opacity: 0.5;
+    background-image:
+      radial-gradient(rgba(29, 60, 65, 0.13) 0.6px, transparent 0.8px),
+      radial-gradient(rgba(181, 101, 69, 0.1) 0.5px, transparent 0.8px);
+    background-size: 5px 5px, 7px 7px;
+    background-position: 0 0, 3px 2px;
+    mix-blend-mode: multiply;
+  }
+  .wrap {
+    width: min(1180px, 94vw);
+    margin: 0 auto;
+    padding: 46px 0 30px;
+  }
+  header.top {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 14px;
+    padding: 10px 0 30px;
+  }
+  .eyebrow {
+    font-size: 11px;
+    letter-spacing: 0.34em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .eyebrow::before, .eyebrow::after {
+    content: "";
+    width: 26px;
+    height: 1px;
+    background: currentColor;
+    opacity: 0.5;
+  }
+  h1 {
+    margin: 0;
+    font-family: "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", Georgia, serif;
+    font-weight: 700;
+    font-size: clamp(30px, 5.2vw, 54px);
+    letter-spacing: 0.08em;
+    line-height: 1.25;
+    color: #173c42;
+    text-wrap: balance;
+  }
+  .lede {
+    margin: 0;
+    max-width: 670px;
+    font-size: clamp(14px, 1.7vw, 16px);
+    line-height: 1.9;
+    color: #47666a;
+    text-wrap: pretty;
+  }
+  .lede em { font-style: normal; color: var(--claude); font-weight: 600; }
+  .lede b { font-weight: 600; color: var(--deepseek); }
+  .pearls {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-top: 6px;
+    font-size: 12px;
+    color: #557377;
+    letter-spacing: 0.06em;
+  }
+  .pearls span { display: inline-flex; align-items: center; gap: 8px; }
+  .pearls span + span::before { content: "·"; margin-right: 8px; opacity: 0.5; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+    align-items: stretch;
+  }
+  .card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    border-radius: 22px;
+    overflow: hidden;
+    background: var(--card);
+    border: 1px solid rgba(255, 255, 255, 0.75);
+    box-shadow: 0 20px 55px rgba(23, 62, 66, 0.12), 0 2px 8px rgba(23, 62, 66, 0.05);
+    backdrop-filter: blur(8px);
+    transition: transform 0.25s ease, box-shadow 0.25s ease;
+  }
+  .card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 28px 65px rgba(23, 62, 66, 0.17), 0 3px 10px rgba(23, 62, 66, 0.06);
+  }
+  .card.claude { --accent: var(--claude); }
+  .card.deepseek { --accent: var(--deepseek); }
+  .shot {
+    display: block;
+    position: relative;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    background: #dbece9;
+  }
+  .shot img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transition: transform 0.6s ease;
+  }
+  .card:hover .shot img { transform: scale(1.025); }
+  .shot::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    box-shadow: inset 0 0 0 1px rgba(23, 62, 66, 0.08);
+    background: linear-gradient(180deg, rgba(16, 44, 48, 0) 60%, rgba(16, 44, 48, 0.19) 100%);
+    pointer-events: none;
+  }
+  .version {
+    position: absolute;
+    left: 16px;
+    top: 16px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: #fffdf7;
+    background: color-mix(in srgb, var(--accent) 88%, #1a2f30 12%);
+    box-shadow: 0 4px 14px rgba(16, 40, 44, 0.22);
+    backdrop-filter: blur(4px);
+  }
+  .version .dot { width: 6px; height: 6px; border-radius: 50%; background: #fff7d8; box-shadow: 0 0 0 3px rgba(255, 247, 216, 0.25); }
+  .card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+    padding: 22px 24px 24px;
+    flex: 1;
+  }
+  .meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .card-body h2 {
+    margin: 0;
+    font-family: "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", Georgia, serif;
+    font-size: clamp(21px, 2.5vw, 27px);
+    letter-spacing: 0.04em;
+    color: #173b40;
+    font-weight: 700;
+  }
+  code.dir {
+    font-family: "Cascadia Mono", "Consolas", "SFMono-Regular", Menlo, monospace;
+    font-size: 11.5px;
+    color: #42666a;
+    background: rgba(23, 62, 66, 0.065);
+    border: 1px solid rgba(23, 62, 66, 0.1);
+    border-radius: 6px;
+    padding: 3px 7px;
+    white-space: nowrap;
+  }
+  .desc {
+    margin: 0;
+    color: #416166;
+    font-size: 14px;
+    line-height: 1.85;
+  }
+  .facts {
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin: 1px 0 2px;
+    padding: 0;
+  }
+  .facts li {
+    font-size: 11.5px;
+    letter-spacing: 0.02em;
+    color: #3e6064;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: rgba(23, 62, 66, 0.055);
+    border: 1px solid rgba(23, 62, 66, 0.08);
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: auto;
+    padding-top: 6px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 42px;
+    padding: 0 18px;
+    border-radius: 11px;
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+    letter-spacing: 0.02em;
+    transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+  }
+  .btn.primary {
+    color: #fffdf8;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 92%, #ffffff 8%) 0%, color-mix(in srgb, var(--accent) 84%, #133b3f 16%) 100%);
+    box-shadow: 0 8px 18px color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+  .btn.primary:hover { transform: translateY(-1px); box-shadow: 0 11px 24px color-mix(in srgb, var(--accent) 38%, transparent); }
+  .btn.ghost {
+    color: #31575c;
+    background: rgba(255, 255, 255, 0.55);
+    border: 1px solid rgba(23, 62, 66, 0.15);
+  }
+  .btn.ghost:hover { background: rgba(255, 255, 255, 0.9); transform: translateY(-1px); }
+  .btn:focus-visible, .shot:focus-visible, a.foot-link:focus-visible {
+    outline: 2px solid #1a5c63;
+    outline-offset: 3px;
+  }
+  .foot {
+    margin-top: 26px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 22px 12px 4px;
+    text-align: center;
+    font-size: 12.5px;
+    line-height: 1.8;
+    color: #5a777b;
+  }
+  .foot .rule { width: 44px; height: 1px; background: rgba(29, 60, 65, 0.25); margin-bottom: 4px; }
+  .foot a { color: #235e66; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+  .foot a:hover { color: #143f46; }
+  .foot .hash { display: inline-block; margin-left: 6px; opacity: 0.72; font-family: "Cascadia Mono", Consolas, monospace; font-size: 11px; }
+  @media (max-width: 860px) {
+    .wrap { width: min(620px, 92vw); padding-top: 28px; }
+    .grid { grid-template-columns: 1fr; gap: 18px; }
+    header.top { padding-bottom: 22px; }
+    .card-body { padding: 18px 18px 20px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
 </style>
 </head>
 <body>
-<div id="app"></div>
-<!-- 单文件打包脚本（Three.js 与全部场景模块已内联），普通脚本加载，可直接双击 file:// 打开 -->
-<script src="./js/app.js"></script>
+<div class="wrap">
+  <header class="top">
+    <div class="eyebrow">Sunshower Harbor · Two Takes</div>
+    <h1>太阳雨中的小渔港堤岸</h1>
+    <p class="lede">同一道题目，两个各自独立完成的 Three.js 微缩渔港。一边是<em>清透水彩感</em>的淡蓝绿港湾，一边是<b>粉彩高调</b>的青白雨幕与奶油金灯光——不用二选一，慢慢逛完两个版本。</p>
+    <div class="pearls">
+      <span>纯静态 · 完全离线可运行</span>
+      <span>建议桌面浏览器 / Chrome</span>
+      <span>进入后：左键旋转 · 右键平移 · 滚轮缩放</span>
+    </div>
+  </header>
+
+  <main class="grid">
+    <article class="card claude" aria-labelledby="title-claude">
+      <a class="shot" href="./fishing_port_claude/index.html" aria-label="进入 Claude 版：太阳雨中的小渔港堤岸">
+        <img src="./fishing_port_claude/preview.jpg" alt="Claude 版：水彩感的太阳雨小渔港全景，包含码头、四艘渔船、仓库、候船室、灯塔与山坡民家" width="1600" height="900">
+        <span class="version"><span class="dot"></span>Claude 版</span>
+      </a>
+      <div class="card-body">
+        <div class="meta-row">
+          <h2 id="title-claude">水彩笔触的安静渔港</h2>
+          <code class="dir">fishing_port_claude/</code>
+        </div>
+        <p class="desc">淡淡的墨线、轻透的浅蓝绿和泛黄的窗灯，像一本摊开的绘本。四艘船、仓库、候船室、灯塔、山坡民家与切开的海床都在；港猫、海鸥、出港渔船和一阵阵风也各有自己的时辰。</p>
+        <ul class="facts">
+          <li>Three.js r187</li>
+          <li>62.5 秒导览</li>
+          <li>js/ 模块 + app.bundle.js</li>
+          <li>支持 3 / 60 fps 导出</li>
+        </ul>
+        <div class="actions">
+          <a class="btn primary" href="./fishing_port_claude/index.html">进入 Claude 版 <span aria-hidden="true">→</span></a>
+          <a class="btn ghost" href="https://github.com/Selieri596/sunshower-fishing-port/tree/main/fishing_port_claude" target="_blank" rel="noopener">查看源码</a>
+        </div>
+      </div>
+    </article>
+
+    <article class="card deepseek" aria-labelledby="title-deepseek">
+      <a class="shot" href="./fishing_port_deepseek/index.html" aria-label="进入 DeepSeek 版：太阳雨中的小渔港堤岸">
+        <img src="./fishing_port_deepseek/preview_hero.jpg" alt="DeepSeek 版：粉彩高调的太阳雨小渔港全景，包含码头、四艘渔船、仓库、候船室、灯塔、山坡商店与水下剖面" width="1600" height="900">
+        <span class="version"><span class="dot"></span>DeepSeek 版</span>
+      </a>
+      <div class="card-body">
+        <div class="meta-row">
+          <h2 id="title-deepseek">青白雨幕里的粉彩港町</h2>
+          <code class="dir">fishing_port_deepseek/</code>
+        </div>
+        <p class="desc">青白通透的高调底色、深青细描边与奶油金点光，连水洼与海面的倒影都是几块平涂的色。透明雨伞、两只乐器硬箱、舢板下的橘猫，还有一卷卷落进仓库的金色光柱。</p>
+        <ul class="facts">
+          <li>Three.js r160</li>
+          <li>63 秒 · 13 镜导览</li>
+          <li>src/ 模块 + app.js</li>
+          <li>支持 3 / 60 fps 导出</li>
+        </ul>
+        <div class="actions">
+          <a class="btn primary" href="./fishing_port_deepseek/index.html">进入 DeepSeek 版 <span aria-hidden="true">→</span></a>
+          <a class="btn ghost" href="https://github.com/Selieri596/sunshower-fishing-port/tree/main/fishing_port_deepseek" target="_blank" rel="noopener">查看源码</a>
+        </div>
+      </div>
+    </article>
+  </main>
+
+  <footer class="foot">
+    <div class="rule"></div>
+    <div>两个版本都是独立的纯静态作品：直接双击各自目录里的 <code>index.html</code> 也能离线运行；进入 3D 页面后按浏览器「后退」即可回到这里。</div>
+    <div>
+      <a class="foot-link" href="https://github.com/Selieri596/sunshower-fishing-port" target="_blank" rel="noopener">GitHub 仓库 · Selieri596 / sunshower-fishing-port</a>
+      <span class="hash">main</span>
+    </div>
+    <div>本项目与两个版本中的贴图、模型、文字与代码均为原创生成；仅使用 Three.js（MIT）。</div>
+  </footer>
+</div>
 </body>
 </html>
